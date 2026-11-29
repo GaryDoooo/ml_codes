@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+mkdir -p smaller
+LIMIT_BYTES=4000000000    # 4GB,小于此大小则跳过
+TARGET_BYTES=3700000000   # 目标约 3.7GB
+AUDIO_K=128
+
+for f in *.mp4; do
+  [ -e "$f" ] || continue
+  size=$(stat -c%s "$f" 2>/dev/null || stat -f%z "$f")   # Linux / macOS 通用
+  if [ "$size" -lt "$LIMIT_BYTES" ]; then
+    echo "-- 跳过 $f(已小于 4GB)"
+    mv "$f" smaller/
+    continue
+  fi
+  dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f")
+  vk=$(awk -v d="$dur" -v t="$TARGET_BYTES" -v a="$AUDIO_K" \
+       'BEGIN{printf "%d", (t*8/d)/1000 - a}')
+  echo "== $f  duration=${dur}s  video=${vk}k"
+  ffmpeg -nostdin -i "$f" \
+    -c:v libx264 -preset medium -b:v ${vk}k -maxrate ${vk}k -bufsize $((vk*2))k \
+    -pix_fmt yuv420p -c:a aac -b:a ${AUDIO_K}k \
+    -movflags +faststart \
+    "smaller/$f"
+done
